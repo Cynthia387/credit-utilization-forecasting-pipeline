@@ -1,32 +1,94 @@
 # Customer Credit Utilization Forecasting Pipeline (PySpark)
 
-This project implements a **production-style data engineering and feature pipeline** for forecasting **customer-level credit utilization** using monthly transaction behavior.
+A production-style PySpark pipeline that transforms raw banking transaction snapshots into a modeling-ready **customer-month dataset for credit utilization forecasting**.
 
-The pipeline transforms raw transaction snapshots into a modeling-ready dataset through a structured **Bronze → Silver → Gold → Training Mart** architecture. It demonstrates scalable **PySpark data processing, time-series feature engineering, and modular ETL design**.
+The project demonstrates a scalable data engineering workflow with **PySpark data processing, time-series feature engineering, and modular ETL design**.
+
+🚀 In addition to the DE pipeline, the repository includes a **data science exploration notebook** used for feature experimentation and modeling prototyping. The DE pipeline produces modeling-ready Parquet datasets, while the DS notebook (`customer_month_panel_mvp.ipynb`) is used to prototype transformations, validate features, and compare baseline / XGBoost models.
+
+---
+
+## Key Engineering Highlights
+
+- Built a **modular PySpark data pipeline** using layered medallion architecture  
+- Implemented **customer-level time-series feature engineering** with Spark window functions  
+- Designed a **reproducible ETL workflow** producing modeling-ready datasets  
+- Constructed a **customer-month panel dataset** for utilization forecasting  
+- Generated lag and rolling features for behavioral trend modeling  
+
+---
+
+## Technologies
+
+**Engineering Stack**
+
+- Modular ETL pipeline design
+- Medallion (Bronze/Silver/Gold) architecture
+- Reproducible data workflows
+
+**Data Processing**
+
+- PySpark
+- Spark SQL
+- Parquet storage format
+
+**Feature Engineering**
+
+- Spark window functions
+- Time-series lag and rolling statistics
+
+**Modeling**
+
+- K-Means clustering
+- Utilization forecasting feature pipeline
 
 ---
 
 ## Project Architecture
 
-Raw Data  
-↓  
-Bronze Layer (snapshot ingestion)  
-↓  
-Silver Layer (customer-month panel)  
-↓  
-Gold Base (customer segmentation + credit proxy)  
-↓  
-Gold Features (lags + rolling statistics)  
-↓  
-Gold Labels (future utilization targets)  
-↓  
-Training Mart (final modeling dataset)
+The pipeline follows a **Medallion Architecture** implemented with PySpark.
 
-The entire pipeline can be executed with a single command:
 
-```bash
-python -m src.de.run_de_pipeline
-```
+                +----------------------+
+                |   Raw Transaction    |
+                |      Snapshot        |
+                +----------+-----------+
+                           |
+                           v
+                +----------------------+
+                |       Bronze         |
+                | Raw Snapshot Parquet |
+                +----------+-----------+
+                           |
+                           v
+                +----------------------+
+                |       Silver         |
+                | Customer-Month Panel |
+                +----------+-----------+
+                           |
+                           v
+                +----------------------+
+                |       Gold Base      |
+                | Customer Segmentation|
+                +----------+-----------+
+                           |
+                           v
+                +----------------------+
+                |     Gold Features    |
+                | Lag + Rolling Stats  |
+                +----------+-----------+
+                           |
+                           v
+                +----------------------+
+                |      Gold Labels     |
+                | Future Utilization   |
+                +----------+-----------+
+                           |
+                           v
+                +----------------------+
+                |    Training Mart     |
+                | Final Modeling Table |
+                +----------------------+
 
 ---
 
@@ -41,6 +103,8 @@ project-root
 │   ├── silver/         # Silver customer-month base table
 │   ├── gold/           # Gold base, features, labels
 │   └── marts/          # Final training dataset
+│
+├── customer_month_panel_mvp.ipynb   # Data science experimentation notebook
 │
 ├── src
 │   ├── common
@@ -67,149 +131,63 @@ project-root
 
 ### Bronze Layer
 
-**Purpose**
-
-- Store raw snapshots in a reproducible, versioned format.
-
-**Output**
-
-- `data/bronze/bronze_customer_snapshot`
-
-**Key characteristics**
-
-- Raw transaction snapshot  
-- Minimal transformation  
-- Stored as Parquet for efficient downstream processing  
+**Grain**: snapshot-level, one row per raw input record.  
+**Purpose**: store raw banking snapshots in a reproducible, versioned Parquet format.  
+**Output**: `data/bronze/bronze_customer_snapshot` (partitioned by `processing_date`).  
+Applies only minimal normalization (e.g. date parsing) and preserves all source columns.
 
 ### Silver Layer – Customer Month Panel
 
-Transforms raw transaction data into a customer-month level table.
-
-**Grain**
-
-- `customer_id × month`
-
-**Core columns**
-
-| column          | description                    |
-| -------------- | ------------------------------ |
-| customer_id    | unique customer identifier     |
-| month          | month of observation           |
-| monthly_spend  | aggregated monthly spend       |
-| cu_crd_line    | credit line                    |
-| cu_cur_balance | current balance                |
-| ca_current_utilz | reported utilization         |
-
-This layer standardizes the dataset into a panel format suitable for time-series modeling.
+Transforms raw data with 6‑month sales arrays into a normalized **customer–month panel**.  
+**Grain**: `customer_id × month`.  
+Core fields include `customer_id`, `month`, `year`, `month_num`, `monthly_spend`, `cu_crd_line`,
+`cu_cur_balance`, and `ca_current_utilz`.  
+This table is the base panel for all downstream segmentation and time-series features.
 
 ### Gold Base – Customer Segmentation
 
-Creates customer-level attributes used for modeling.
-
-**Customer Clustering**
-
-Customers are grouped using K-Means clustering based on spend behavior.
-
-**Features used (per customer):**
-
-- `avg_monthly_spend`
-- `std_monthly_spend`
-- (in DS notebook: also tx count, category diversity, etc.)
-
-**Cluster multipliers**
-
-| cluster    | multiplier |
-|-----------|------------|
-| low spend | 1.2        |
-| mid spend | 1.5        |
-| high spend| 1.8        |
-
-**Credit Limit Proxy**
-
-An estimated credit capacity is created:
+Adds **customer-level segmentation and limit proxies** on top of the silver panel.  
+In the DS design, K-Means clusters on features like `avg_monthly_spend` / `std_monthly_spend` define
+`cluster_id`, and clusters are ranked by spend level and mapped to multipliers (e.g. 1.2 / 1.5 / 1.8).  
+The credit-limit proxy is defined as:
 
 ```text
 credit_limit_proxy = P95(monthly_spend) × cluster_limit_multiplier
 ```
 
-This provides a stable denominator for utilization modeling.
+This yields a stable, customer-level denominator for utilization.
 
 ### Gold Features – Time-Series Features
 
-Feature engineering is performed using Spark window functions.
-
-**Utilization**
+Creates **time-series features per customer–month** using Spark window functions.  
+Utilization is derived as:
 
 ```text
 utilization = monthly_spend / credit_limit_proxy
 utilization_capped = min(utilization, 1.2)
 ```
 
-**Lag Features**
-
-Past behavior indicators:
-
-- `util_lag1`, `util_lag2`, `util_lag3`
-- `spend_lag1`, `spend_lag2`, `spend_lag3`
-
-**Rolling Features**
-
-Three-month rolling statistics:
-
-- `util_roll3_mean`
-- `util_roll3_std`
-- `spend_roll3_mean`
+Lag features (`util_lag1..3`, `spend_lag1..3`) and rolling statistics
+(`util_roll3_mean`, `util_roll3_std`, `spend_roll3_mean`) summarize recent behavior.
 
 ### Gold Labels – Forecast Targets
 
-Forecast targets are generated using future values:
-
-- `util_lead1`
-- `util_lead2`
-- `util_lead3`
-
-Final modeling target:
+Defines **future-looking labels** based on forward utilization.  
+Lead variables (`util_lead1..3`) capture utilization 1–3 months ahead.  
+The main regression target is:
 
 ```text
 y_util_3m_avg = (util_lead1 + util_lead2 + util_lead3) / 3
 ```
 
-This represents the average utilization over the next 3 months.
+which represents the average utilization over the next three months.
 
 ### Training Mart
 
-Final modeling dataset combining features and labels.
-
-Rows are filtered to ensure:
-
-- sufficient historical lags  
-- valid rolling statistics  
-- available future labels  
-
-Dataset is split into:
-
-- train  
-- validation  
-- test  
-
-based on chronological month ordering.
-
-**Final output**
-
-- `data/marts/training_customer_month_utilization`
-
-**Example feature record**
-
-```text
-customer_id  month      util_lag1  util_roll3_mean  y_util_3m_avg
-A123         2024-09    0.31       0.29             0.34
-```
-
-This row represents:
-
-- historical utilization behavior  
-- rolling statistics  
-- future utilization target  
+Combines features and labels into a **modeling-ready table**.  
+Rows are filtered to ensure sufficient lags, valid rolling statistics, and non-null labels.  
+The dataset is chronologically split into train / validation / test sets and saved as
+`data/marts/training_customer_month_utilization` partitioned by `dataset_split`.
 
 ---
 
@@ -248,14 +226,29 @@ ingest_snapshot
 
 ---
 
-## Technologies Used
+## Technologies
 
-- PySpark  
-- Parquet data storage  
-- Window functions  
-- K-Means clustering  
-- Modular Python ETL design  
-- Feature engineering for time-series forecasting  
+**Engineering Stack**
+
+- Modular ETL pipeline design
+- Medallion (Bronze/Silver/Gold) architecture
+- Reproducible data workflows
+
+**Data Processing**
+
+- PySpark
+- Spark SQL
+- Parquet storage format
+
+**Feature Engineering**
+
+- Spark window functions
+- Time-series lag and rolling statistics
+
+**Modeling**
+
+- K-Means clustering
+- Utilization forecasting feature pipeline
 
 ---
 
@@ -273,6 +266,6 @@ Possible extensions:
 
 ## Author
 
-Xiuping Shen  
+Xiuping (Cynthia) Shen  
 University of Illinois Urbana-Champaign  
 Information Sciences + Data Science
