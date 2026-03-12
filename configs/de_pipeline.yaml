@@ -1,0 +1,36 @@
+pipeline:
+  name: de_batch_pipeline
+  description: "PySpark batch pipeline for customer-month utilization forecasting."
+
+inputs:
+  bronze_customer_snapshot:
+    format: parquet
+    path: "./data/bronze/bronze_customer_snapshot"
+    partition_by: ["processing_date"]
+
+outputs:
+  silver_customer_month_base:
+    format: parquet
+    path: "./data/silver/silver_customer_month_base"
+    partition_by: ["year"]
+
+  gold_customer_month_base:
+    format: parquet
+    path: "./data/gold/gold_customer_month_base"
+    partition_by: ["year"]
+
+  gold_customer_month_features:
+    format: parquet
+    path: "./data/gold/gold_customer_month_features"
+    partition_by: ["year"]
+
+  gold_customer_month_labels:
+    format: parquet
+    path: "./data/gold/gold_customer_month_labels"
+    partition_by: ["year"]
+
+  training_customer_month_utilization:
+    format: parquet
+    path: "./data/marts/training_customer_month_utilization"
+    partition_by: ["dataset_split"]
+

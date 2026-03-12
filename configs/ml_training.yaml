@@ -1,0 +1,28 @@
+training:
+  experiment_name: customer_month_utilization
+  target: y_util_3m_avg
+
+data:
+  mart_path: "./data/marts/training_customer_month_utilization"
+  format: parquet
+  split_column: dataset_split
+  splits:
+    train: "train"
+    valid: "valid"
+    test: "test"
+
+model:
+  baseline:
+    type: lag_based
+    lag_column: util_lag1
+
+  xgboost:
+    params:
+      n_estimators: 300
+      max_depth: 6
+      learning_rate: 0.05
+      subsample: 0.8
+      colsample_bytree: 0.8
+      objective: "reg:squarederror"
+      random_state: 42
+

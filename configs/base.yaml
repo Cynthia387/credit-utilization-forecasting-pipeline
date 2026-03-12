@@ -1,0 +1,21 @@
+pipeline:
+  name: customer_month_pipeline
+  owner: your_team_name
+  environment: local
+
+spark:
+  app_name: customer-month-pipeline
+  master: local[*]
+  config:
+    spark.sql.execution.arrow.pyspark.enabled: "true"
+    spark.sql.adaptive.enabled: "true"
+
+paths:
+  project_root: "."
+  data_root: "./data"
+  raw: "./data/raw"
+  bronze: "./data/bronze"
+  silver: "./data/silver"
+  gold: "./data/gold"
+  marts: "./data/marts"
+

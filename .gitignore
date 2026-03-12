@@ -1,0 +1,28 @@
+# data files only
+data/**/*.csv
+!data/raw/rams_batch_cur_20250325.csv
+data/**/*.parquet
+data/**/*.xlsx
+data/**/*.json
+
+# optional spark markers
+data/**/_SUCCESS
+data/**/_SUCCESS.crc
+
+# python
+__pycache__/
+*.pyc
+
+# environment
+.env
+
+# mac
+.DS_Store
+
+# jupyter
+.ipynb_checkpoints
+
+# notebooks to keep local only
+Synchrony_Datathon2025_CynthiaShen.ipynb
+
+.cursor/
