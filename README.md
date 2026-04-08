@@ -1,94 +1,109 @@
-# Customer Credit Utilization Forecasting Pipeline (PySpark)
+# Customer Credit Utilization Forecasting — End-to-End Data Pipeline
 
-A production-style PySpark pipeline that transforms raw banking transaction snapshots into a modeling-ready **customer-month dataset for credit utilization forecasting**.
-
-The project demonstrates a scalable data engineering workflow with **PySpark data processing, time-series feature engineering, and modular ETL design**.
-
-🚀 In addition to the DE pipeline, the repository includes a **data science exploration notebook** used for feature experimentation and modeling prototyping. The DE pipeline produces modeling-ready Parquet datasets, while the DS notebook (`customer_month_panel_mvp.ipynb`) is used to prototype transformations, validate features, and compare baseline / XGBoost models.
+An end-to-end project covering both **data engineering** and **data science**: a production-style PySpark pipeline transforms raw banking transaction snapshots into a modeling-ready customer-month dataset, which is then used to train and evaluate a credit utilization forecasting model.
 
 ---
 
-## Key Engineering Highlights
+## SHAP Feature Importance
 
-- Built a **modular PySpark data pipeline** using layered medallion architecture  
-- Implemented **customer-level time-series feature engineering** with Spark window functions  
-- Designed a **reproducible ETL workflow** producing modeling-ready datasets  
-- Constructed a **customer-month panel dataset** for utilization forecasting  
-- Generated lag and rolling features for behavioral trend modeling  
+![SHAP Beeswarm](outputs/eda/shap_beeswarm.png)
+
+*Utilization lags and month are the dominant drivers of future credit usage — raw credit line has near-zero impact.*
+
+---
+
+## Model Performance (Test Set: Jan–Mar 2025)
+
+![Monthly Error Comparison](outputs/eda/monthly_error_comparison.png)
+
+| Model | MAE | RMSE |
+|---|---|---|
+| Lag-1 Baseline | 0.1500 | 0.2386 |
+| Ridge Regression | 0.1281 | 0.1522 |
+| XGBoost (default) | 0.1252 | 0.2304 |
+| **XGBoost (tuned)** | **0.1189** | **0.1750** |
+
+XGBoost (tuned) outperforms the lag-1 baseline by **20.7%** on MAE. XGBoost achieves lower MAE in 2/3 test months; Ridge's RMSE advantage is concentrated in Jan 2025, likely driven by extreme spending events.
+
+---
+
+## Data Engineering Highlights
+
+- Built a **modular PySpark data pipeline** using layered Medallion architecture (Bronze → Silver → Gold → Mart)
+- Implemented **customer-level time-series feature engineering** with Spark window functions (lag and rolling statistics)
+- Designed a **reproducible ETL workflow** producing modeling-ready Parquet datasets partitioned by date
+
+## Data Science Highlights
+
+- Applied **80/20 calendar-month train/test split** to prevent data leakage on time-series data
+- Trained **XGBoost regressor** with manual Grid Search tuning across `max_depth`, `learning_rate`, `n_estimators` — achieving MAE = 0.119 on an out-of-time test set
+- Benchmarked against lag-1 baseline and Ridge regression; conducted **SHAP interpretability analysis** with `TreeExplainer` to identify key predictors
+- Performed **EDA on customer behavioral panel**: spending distribution, utilization risk segmentation, seasonal trends, and correlation heatmap — surfacing seasonal spikes in high-risk utilization
 
 ---
 
 ## Technologies
 
-**Engineering Stack**
-
-- Modular ETL pipeline design
-- Medallion (Bronze/Silver/Gold) architecture
-- Reproducible data workflows
-
-**Data Processing**
-
-- PySpark
-- Spark SQL
-- Parquet storage format
-
-**Feature Engineering**
-
-- Spark window functions
-- Time-series lag and rolling statistics
-
-**Modeling**
-
-- K-Means clustering
-- Utilization forecasting feature pipeline
+| Category | Tools |
+|---|---|
+| Data Processing | PySpark, Spark SQL, Parquet |
+| Feature Engineering | Spark window functions, time-series lags & rolling stats |
+| Modeling | XGBoost, scikit-learn (Ridge, GridSearch) |
+| Interpretability | SHAP (TreeExplainer) |
+| Architecture | Medallion (Bronze / Silver / Gold) |
 
 ---
 
 ## Project Architecture
 
-The pipeline follows a **Medallion Architecture** implemented with PySpark.
-
-
-                +----------------------+
-                |   Raw Transaction    |
-                |      Snapshot        |
-                +----------+-----------+
-                           |
-                           v
-                +----------------------+
-                |       Bronze         |
-                | Raw Snapshot Parquet |
-                +----------+-----------+
-                           |
-                           v
-                +----------------------+
-                |       Silver         |
-                | Customer-Month Panel |
-                +----------+-----------+
-                           |
-                           v
-                +----------------------+
-                |       Gold Base      |
-                | Customer Segmentation|
-                +----------+-----------+
-                           |
-                           v
-                +----------------------+
-                |     Gold Features    |
-                | Lag + Rolling Stats  |
-                +----------+-----------+
-                           |
-                           v
-                +----------------------+
-                |      Gold Labels     |
-                | Future Utilization   |
-                +----------+-----------+
-                           |
-                           v
-                +----------------------+
-                |    Training Mart     |
-                | Final Modeling Table |
-                +----------------------+
+```
++----------------------+
+|   Raw Transaction    |
+|      Snapshot        |
++----------+-----------+
+           |
+           v
++----------------------+
+|       Bronze         |
+| Raw Snapshot Parquet |
++----------+-----------+
+           |
+           v
++----------------------+
+|       Silver         |
+| Customer-Month Panel |
++----------+-----------+
+           |
+           v
++----------------------+
+|       Gold Base      |
+| Customer Segmentation|
++----------+-----------+
+           |
+           v
++----------------------+
+|     Gold Features    |
+| Lag + Rolling Stats  |
++----------+-----------+
+           |
+           v
++----------------------+
+|      Gold Labels     |
+| Future Utilization   |
++----------+-----------+
+           |
+           v
++----------------------+
+|    Training Mart     |
+| Final Modeling Table |
++----------------------+
+           |
+           v
++----------------------+
+|    DS Notebook       |
+| XGBoost + SHAP + EDA |
++----------------------+
+```
 
 ---
 
@@ -104,90 +119,15 @@ project-root
 │   ├── gold/           # Gold base, features, labels
 │   └── marts/          # Final training dataset
 │
-├── customer_month_panel_mvp.ipynb   # Data science experimentation notebook
+├── customer_month_panel_mvp.ipynb   # DS notebook: EDA, modeling, SHAP
+├── outputs/eda/                     # Saved visualizations
 │
 ├── src
-│   ├── common
-│   │   ├── spark_session.py
-│   │   ├── io_utils.py
-│   │   ├── logging_utils.py
-│   │   └── schema.py
-│   │
-│   └── de
-│       ├── ingest_snapshot.py
-│       ├── build_silver_customer_month.py
-│       ├── build_gold_customer_base.py
-│       ├── build_feature_table.py
-│       ├── build_labels.py
-│       ├── assemble_training_set.py
-│       └── run_de_pipeline.py
+│   ├── common/         # Spark session, I/O utils, logging, schema
+│   └── de/             # ETL pipeline steps + run_de_pipeline.py
 │
 └── README.md
 ```
-
----
-
-## Data Layers
-
-### Bronze Layer
-
-**Grain**: snapshot-level, one row per raw input record.  
-**Purpose**: store raw banking snapshots in a reproducible, versioned Parquet format.  
-**Output**: `data/bronze/bronze_customer_snapshot` (partitioned by `processing_date`).  
-Applies only minimal normalization (e.g. date parsing) and preserves all source columns.
-
-### Silver Layer – Customer Month Panel
-
-Transforms raw data with 6‑month sales arrays into a normalized **customer–month panel**.  
-**Grain**: `customer_id × month`.  
-Core fields include `customer_id`, `month`, `year`, `month_num`, `monthly_spend`, `cu_crd_line`,
-`cu_cur_balance`, and `ca_current_utilz`.  
-This table is the base panel for all downstream segmentation and time-series features.
-
-### Gold Base – Customer Segmentation
-
-Adds **customer-level segmentation and limit proxies** on top of the silver panel.  
-In the DS design, K-Means clusters on features like `avg_monthly_spend` / `std_monthly_spend` define
-`cluster_id`, and clusters are ranked by spend level and mapped to multipliers (e.g. 1.2 / 1.5 / 1.8).  
-The credit-limit proxy is defined as:
-
-```text
-credit_limit_proxy = P95(monthly_spend) × cluster_limit_multiplier
-```
-
-This yields a stable, customer-level denominator for utilization.
-
-### Gold Features – Time-Series Features
-
-Creates **time-series features per customer–month** using Spark window functions.  
-Utilization is derived as:
-
-```text
-utilization = monthly_spend / credit_limit_proxy
-utilization_capped = min(utilization, 1.2)
-```
-
-Lag features (`util_lag1..3`, `spend_lag1..3`) and rolling statistics
-(`util_roll3_mean`, `util_roll3_std`, `spend_roll3_mean`) summarize recent behavior.
-
-### Gold Labels – Forecast Targets
-
-Defines **future-looking labels** based on forward utilization.  
-Lead variables (`util_lead1..3`) capture utilization 1–3 months ahead.  
-The main regression target is:
-
-```text
-y_util_3m_avg = (util_lead1 + util_lead2 + util_lead3) / 3
-```
-
-which represents the average utilization over the next three months.
-
-### Training Mart
-
-Combines features and labels into a **modeling-ready table**.  
-Rows are filtered to ensure sufficient lags, valid rolling statistics, and non-null labels.  
-The dataset is chronologically split into train / validation / test sets and saved as
-`data/marts/training_customer_month_utilization` partitioned by `dataset_split`.
 
 ---
 
@@ -201,66 +141,19 @@ The dataset is chronologically split into train / validation / test sets and sav
 
 2. **Place raw data**
 
-   Put `rams_batch_cur_20250325.csv` under:
-
    ```text
    data/raw/rams_batch_cur_20250325.csv
    ```
 
-3. **Run the full pipeline**
+3. **Run the full DE pipeline**
 
    ```bash
    python -m src.de.run_de_pipeline
    ```
 
-Pipeline execution order:
+4. **Run the DS notebook**
 
-```text
-ingest_snapshot
-→ build_silver_customer_month
-→ build_gold_customer_base
-→ build_feature_table
-→ build_labels
-→ assemble_training_set
-```
-
----
-
-## Technologies
-
-**Engineering Stack**
-
-- Modular ETL pipeline design
-- Medallion (Bronze/Silver/Gold) architecture
-- Reproducible data workflows
-
-**Data Processing**
-
-- PySpark
-- Spark SQL
-- Parquet storage format
-
-**Feature Engineering**
-
-- Spark window functions
-- Time-series lag and rolling statistics
-
-**Modeling**
-
-- K-Means clustering
-- Utilization forecasting feature pipeline
-
----
-
-## Future Improvements
-
-Possible extensions:
-
-- integrate MLflow for experiment tracking  
-- add Airflow orchestration  
-- deploy pipeline on a Spark cluster  
-- implement automated data validation  
-- add model training and evaluation stage  
+   Open `customer_month_panel_mvp.ipynb` and run all cells.
 
 ---
 
